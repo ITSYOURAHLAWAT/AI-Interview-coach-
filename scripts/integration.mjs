@@ -52,6 +52,23 @@ try {
   assert.equal((await a("/api/profile")).preferredRole,"Developer");
   assert.deepEqual(await a("/api/sessions"),[]);
   const config={role:"Software Developer",level:"Fresher",type:"Technical",difficulty:"Easy",count:3};
+  await guest("/api/interviews/generate","POST",{...config,count:5},400);
+  await a("/api/sessions","POST",{...config,count:10},400);
+  const stranger=client();
+  const free=await guest("/api/interviews/generate","POST",config);
+  assert.equal(free.questions.length,3);
+  await stranger("/api/interviews/evaluate","POST",{sessionId:free.id,position:0,answer:"Not mine."},404);
+  await guest("/api/interviews/evaluate","POST",{sessionId:free.id,position:1,answer:"Out of order."},409);
+  for(let i=0;i<3;i++) {
+    const input={sessionId:free.id,position:i,answer:"Define requirements, compare alternatives and test the outcome."};
+    const feedback=await guest("/api/interviews/evaluate","POST",input);
+    assert.ok(feedback.strengths.length && feedback.suggestions.length);
+    if(i===0) assert.deepEqual(await guest("/api/interviews/evaluate","POST",input),feedback);
+  }
+  await guest("/api/interviews/evaluate","POST",{sessionId:free.id,position:3,answer:"Extra."},400);
+  await guest("/api/interviews/generate","POST",config);
+  await guest("/api/interviews/generate","POST",config);
+  await guest("/api/interviews/generate","POST",config,429);
   let s=await a("/api/sessions","POST",config,201);
   assert.equal((await a("/api/sessions?status=in_progress")).length,1);
   await b("/api/sessions/"+s.id+"/answers","POST",{position:0,answer:"Not mine."},404);
@@ -117,7 +134,33 @@ try {
   await a("/api/profile","GET",undefined,401);
   await a("/api/auth/sign-in/email","POST",{email:"a@example.test",password:"test-password-123"});
   assert.equal((await a("/api/profile")).name,"Test A");
+  app.kill();
+  await new Promise(r=>app.once("exit",r));
+  app=spawn(process.execPath,["--require","./scripts/mock-gemini.cjs","node_modules/next/dist/bin/next","start","--port","3219"],{
+    env:{...process.env,DATABASE_URL:"postgres://postgres:postgres@127.0.0.1:55439/postgres",
+      DATABASE_POOL_MAX:"1",BETTER_AUTH_SECRET:randomBytes(32).toString("hex"),
+      BETTER_AUTH_URL:base,GEMINI_API_KEY:"mock-key",AI_DAILY_CALL_LIMIT:"4"},stdio:"pipe"
+  });
+  app.stdout.on("data",d=>logs+=d);
+  app.stderr.on("data",d=>logs+=d);
+  ready=false;
+  for(let i=0;i<100;i++) {
+    try { if((await fetch(base+"/api/health")).ok){ready=true;break;} } catch {}
+    await new Promise(r=>setTimeout(r,200));
+  }
+  assert.ok(ready,"AI test server did not start: "+logs);
+  const live=client();
+  const aiSession=await live("/api/interviews/generate","POST",config);
+  assert.equal(aiSession.mode,"ai");
+  assert.equal(aiSession.questions.length,3);
+  for(let position=0;position<3;position++) {
+    const feedback=await live("/api/interviews/evaluate","POST",{sessionId:aiSession.id,position,answer:"A concrete answer."});
+    assert.equal(feedback.strengths[0],"Clear approach");
+  }
+  const blocked=await live("/api/interviews/generate","POST",config,429);
+  assert.match(blocked.error,/daily capacity/);
   console.log("Account, profile, isolation, persistence, analytics, deletion and login integration passed.");
+  console.log("Mocked Gemini free interview and global AI cap integration passed.");
 } finally {
   if(app) { app.kill(); await new Promise(r=>app.once("exit",r)); }
   await socket.stop();

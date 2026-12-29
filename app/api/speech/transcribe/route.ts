@@ -11,6 +11,6 @@ export async function POST(request:Request) {
     if(!(file instanceof File) || file.size>4_000_000 || !file.size ||
       !["audio/webm","audio/mp4","audio/mpeg","audio/wav","audio/ogg","audio/x-wav"].includes(file.type.split(";")[0])) return invalid();
     try { return Response.json({transcript:(await transcribeAudio(file)).slice(0,12000)}); }
-    catch { throw new PracticeError(502,"Transcription failed. Please try again."); }
+    catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Transcription failed. Please try again."); }
   });
 }

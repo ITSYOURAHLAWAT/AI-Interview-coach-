@@ -8,7 +8,7 @@ export type SourceKind="resume"|"job";
 async function details(text:string,consent:boolean) {
   if(!consent || !aiEnabled()) return localDetails(text);
   try { return await extractDetails(text); }
-  catch { throw new PracticeError(502,"Document analysis failed. Please try again."); }
+  catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Document analysis failed. Please try again."); }
 }
 export async function addResume(userId:string,name:string,text:string,consent:boolean) {
   const [row]=await database().insert(resumes).values({userId,name,extractedText:text,details:await details(text,consent)}).returning();

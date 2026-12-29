@@ -4,7 +4,7 @@ A responsive interview practice workspace built with Next.js, React, TypeScript,
 
 ## Start locally
 
-Use Node.js 22 and npm from the project folder.
+Use Node.js 22 and npm from the project folder. A PostgreSQL database with migrations applied is required for practice, including guest and demo practice.
 
 ```powershell
 npm install
@@ -13,7 +13,7 @@ npm run dev
 
 If `.env.local` does not exist, create it with `Copy-Item .env.example .env.local` before starting. Preserve any existing local settings.
 
-Open [http://localhost:3000](http://localhost:3000). Demo mode works without credentials and uses sample questions and deterministic feedback. Scores are practice estimates.
+Open [http://localhost:3000](http://localhost:3000). Configure `DATABASE_URL` and run `npm run db:migrate` first. Without a Gemini key, demo mode uses sample questions and deterministic feedback. Scores are practice estimates.
 
 ## Live AI
 
@@ -43,9 +43,15 @@ The checked-in migrations create the practice and Better Auth tables. Run `npm r
 
 ## Practice and history
 
-Choose a role, level, type, difficulty and question count. Submit each answer to see feedback, then review the final report. Signed-in sessions persist each answer and evaluation as you progress. Open Interview history to resume an unfinished session or review, repeat and delete completed sessions.
+Choose a role, level, type and difficulty for a free three-question interview. Submit each answer to see feedback, then review the final report. New interviews require exactly three questions on the server. Existing longer account interviews remain available for review and completion. Signed-in sessions persist each answer and evaluation as you progress. Open Interview history to resume an unfinished session or review, repeat and delete completed sessions.
 
-Guests retain completed sessions in browser localStorage. Guest history stays in that browser and is available again after signing out. It is not automatically imported into an account. A draft in sessionStorage supports refresh recovery on the same tab. Browser storage can be unavailable or cleared.
+Guests retain completed sessions in browser localStorage. Guest history stays in that browser and is available again after signing out. It is not automatically imported into an account. A draft in sessionStorage supports refresh recovery on the same tab. Guest interviews and answers are also stored temporarily in PostgreSQL for up to 24 hours of access. Expired rows are deleted when another guest interview starts. Schedule periodic deletion of expired rows if retention must be bounded even during inactivity. Browser storage can be unavailable or cleared.
+
+## Free usage controls
+
+PostgreSQL atomically tracks interview starts per UTC day. The default `FREE_INTERVIEWS_PER_DAY=3` applies per account or guest cookie. Guests can reset cookies, so this is a convenience limit rather than a verified identity. With `TRUST_PROXY_HEADERS=true`, an additional guest IP limit of `FREE_GUEST_IP_INTERVIEWS_PER_DAY=10` applies. Only enable this behind a trusted proxy that overwrites forwarded headers. Shared networks may share an allowance.
+
+`AI_DAILY_CALL_LIMIT=200` caps outbound Gemini requests across the entire database per UTC day, including advanced features, speech, and failed provider attempts. It counts calls, not tokens or rupees. Set a conservative value for the pilot and configure provider billing alerts and quotas separately. Interview starts and AI attempts consume allowance even if downstream processing fails. Usage tracking fails closed if PostgreSQL is unavailable. Use separate databases for environments that need separate budgets.
 
 Analytics uses completed sessions to calculate progression, topic averages and trends, and practice recommendations. Recommendations based on fewer than three attempts are labeled as limited evidence. Technical and system design weights are accuracy 40%, clarity 25%, depth 20%, structure 15%. Behavioral and HR weights are relevance 30%, evidence 30%, structure 25%, clarity 15%. Older saved scores retain their original rubric version.
 
@@ -87,10 +93,10 @@ Use the results screen to load an advanced report with response highlights, recu
 
 ## Deployment and operations
 
-1. Provision managed PostgreSQL and configure the environment variables from the accounts section. Set `BETTER_AUTH_URL` to the exact HTTPS origin.
+1. Provision managed PostgreSQL and configure `DATABASE_URL`, `BETTER_AUTH_SECRET` (at least 32 random characters), `BETTER_AUTH_URL` (the exact HTTPS origin), and `GEMINI_API_KEY` in Vercel server environment variables. Set the usage limits above. Optionally set the Gemini model and pool size.
 2. Apply migrations with `npm run db:migrate` against the target database before deploying the new application. Back up the database first.
 3. Run `npm run build` and deploy to Vercel or a Node.js host using `npm start`. Use a pooled connection URL and tune `DATABASE_POOL_MAX` for the host.
-4. Monitor `/api/health` for application availability and `/api/ready` for database readiness. Set `LOG_REQUEST_METRICS=true` for JSON timing and status logs on account APIs. Configure your host's log collection and alerts.
+4. Monitor `/api/health` for application availability and `/api/ready` for database connectivity. Verify migrations and run a real three-question interview on the deployed environment. Ensure function duration accommodates Gemini latency. Set `LOG_REQUEST_METRICS=true` for JSON timing and status logs on account APIs. Configure your host's log collection and alerts.
 
 Write requests use database-backed per-user rate limits. Live guest AI requests share a limit unless `TRUST_PROXY_HEADERS=true` is set. Enable that option only behind a trusted proxy that overwrites forwarded IP headers. Protect public deployments with host-level abuse controls and shared authentication rate limiting. Configure HTTPS, database backups and appropriate data retention for resumes and transcripts.
 

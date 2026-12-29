@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { reserveAiCall } from "./usage";
 type Part={text:string}|{inlineData:{mimeType:string;data:string}};
 type Candidate={content?:{parts?:{text?:string;thought?:boolean;inlineData?:{mimeType:string;data:string}}[]}};
 export const geminiEnabled=()=>Boolean(process.env.GEMINI_API_KEY?.trim());
@@ -7,6 +8,7 @@ async function generate(model:string,body:unknown):Promise<Candidate[]> {
   const key=process.env.GEMINI_API_KEY?.trim();
   if(!key) throw new Error("Gemini is not configured.");
   if(!/^[a-zA-Z0-9._-]+$/.test(model)) throw new Error("Invalid Gemini model.");
+  await reserveAiCall();
   const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
     method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
     body:JSON.stringify(body),signal:AbortSignal.timeout(90000),cache:"no-store"

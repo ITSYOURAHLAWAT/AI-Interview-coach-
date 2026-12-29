@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
-import { type Config, type Session, type Evaluation, type Question, average, sessionSchema } from "@/lib/domain";
+import { type Config, type Session, type Evaluation, average, sessionSchema } from "@/lib/domain";
 import { loadHistory, saveSession, deleteLocalSession } from "@/lib/storage";
 import { filterHistory, analytics } from "@/lib/analytics";
 import { AnalyticsPanel } from "./analytics-panel";
@@ -13,7 +13,7 @@ import { VoiceControls, type Transcript } from "./voice-controls";
 import { AdvancedReport } from "./advanced-report";
 
 type View = "home" | "setup" | "session" | "results" | "history" | "analytics" | "account" | "advanced";
-const initial:Config={role:"Software Engineer",level:"Junior",type:"Technical",difficulty:"Medium",count:5};
+const initial:Config={role:"Software Engineer",level:"Junior",type:"Technical",difficulty:"Medium",count:3};
 const categories=[
   {name:"Technical",icon:"code",desc:"Explore core concepts, problem solving and practical skills.",color:"violet"},
   {name:"Behavioral",icon:"chat",desc:"Practice telling compelling stories about your experience.",color:"blue"},
@@ -54,6 +54,7 @@ export default function Page() {
   const [ready,setReady]=useState(false);
   const [profile,setProfile]=useState<Profile|null>(null);
   const [accounts,setAccounts]=useState(false);
+  const [practiceConfigured,setPracticeConfigured]=useState(false);
   const [open,setOpen]=useState<number|null>(null);
   const [roleFilter,setRoleFilter]=useState("");
   const [difficultyFilter,setDifficultyFilter]=useState("");
@@ -81,8 +82,9 @@ export default function Page() {
     void (async()=>{
     let owner:string|null=null;
     try {
-      const health=await api<{mode:string;accounts:boolean}>("/api/health");
+      const health=await api<{mode:string;accounts:boolean;practiceConfigured:boolean}>("/api/health");
       setMode(health.mode==="ai"?"ai":"demo");setAccounts(health.accounts);
+      setPracticeConfigured(health.practiceConfigured);
       owner=(await refreshAccount(health.accounts))?.id??null;
     } catch {
       setError("Account services could not be reached. Please refresh to try again.");
@@ -138,8 +140,7 @@ export default function Page() {
         setSession(s);setIndex(0);setAnswer("");setTranscript(undefined);setView("session");
         return;
       }
-      const data=await post("/api/interviews/generate",config);
-      const s:Session={id:crypto.randomUUID(),createdAt:new Date().toISOString(),config:{...config},questions:data.questions as Question[],answers:[],evaluations:[],mode:data.mode};
+      const s=await post("/api/interviews/generate",config) as Session;
       setSession(s); setIndex(0); setAnswer(""); setTranscript(undefined); setView("session");
     } catch(e) { setError(e instanceof Error?e.message:"Unable to start interview."); }
     finally { setBusy(false); }
@@ -152,7 +153,7 @@ export default function Page() {
       if(profile) {
         updated=await api<Session>("/api/sessions/"+session.id+"/answers","POST",{position:index,answer,transcript});
       } else {
-        const evaluation=await post("/api/interviews/evaluate",{config:session.config,question:session.questions[index],answer});
+        const evaluation=await post("/api/interviews/evaluate",{sessionId:session.id,position:index,answer});
         updated={...session,answers:[...session.answers,answer],evaluations:[...session.evaluations,evaluation as Evaluation]};
       }
       setSession(updated);
@@ -194,7 +195,7 @@ export default function Page() {
       setSession(latest);setIndex(latest.evaluations.length);setAnswer("");setTranscript(undefined);setError("");setView("session");
     } catch(e) { setError(e instanceof Error?e.message:"Unable to resume interview."); }
   }
-  function repeat(s:Session) { setConfig({...s.config,allowAIContext:false}); navigate("setup"); }
+  function repeat(s:Session) { setConfig({...s.config,count:3,allowAIContext:false}); navigate("setup"); }
   async function remove(s:Session) {
     if(!window.confirm("Delete this saved interview?")) return;
     if(profile) {
@@ -223,8 +224,8 @@ export default function Page() {
         <section className="hero">
           <div className="hero-copy"><div className="eyebrow hero-tag"><Icon name="spark"/> INTERVIEW PRACTICE</div>
             <h1>Build confidence for<br/>your next interview.</h1>
-            <p>Practice realistic questions, get personalized feedback, and track your progress one interview at a time.</p>
-            <button className="primary light" onClick={()=>setup()}>Start mock interview <Icon name="arrow"/></button>
+            <p>Practice 3 interview questions for free and get actionable feedback on every answer.</p>
+            <button className="primary light" onClick={()=>setup()}>Start free practice <Icon name="arrow"/></button>
           </div>
           <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/>
             <div className="art-card"><div className="art-header"><span/><span/><span/></div><div className="art-body"><div className="art-symbol"><Icon name="chat"/></div><div className="art-lines"><i/><i/><i/></div></div><div className="art-footer"><Icon name="check"/> Practice session</div></div>
@@ -241,19 +242,21 @@ export default function Page() {
           {history.length ? <HistoryList sessions={history.slice(0,3)} onOpen={showResult}/> : <div className="empty"><span className="empty-icon"><Icon name="history"/></span><div><h3>No interviews yet</h3><p>Your completed practice sessions will appear here.</p></div></div>}
         </section>
       </>}
-      {view==="setup" && <><div className="page-title"><div className="eyebrow">GET STARTED</div><h1>Configure your interview</h1><p>Choose the role and format you want to practice.</p></div>
+      {view==="setup" && <><div className="page-title"><div className="eyebrow">FREE PRACTICE</div><h1>Configure your interview</h1><p>Get 3 questions and feedback for each answer. Daily usage limits apply.</p></div>
         <form className="panel form-panel" onSubmit={start}>
           <label>Job role<input required minLength={2} maxLength={100} value={config.role} onChange={e=>setConfig({...config,role:e.target.value})} placeholder="e.g. Data Scientist"/></label>
           <div className="form-grid">
             <label>Experience level<select value={config.level} onChange={e=>setConfig({...config,level:e.target.value as Config["level"]})}>{["Fresher","Junior","Mid-level","Senior"].map(x=><option key={x}>{x}</option>)}</select></label>
             <label>Interview type<select value={config.type} onChange={e=>setConfig({...config,type:e.target.value as Config["type"]})}>{categories.map(x=><option key={x.name}>{x.name}</option>)}</select></label>
             <label>Difficulty<select value={config.difficulty} onChange={e=>setConfig({...config,difficulty:e.target.value as Config["difficulty"]})}>{["Easy","Medium","Hard"].map(x=><option key={x}>{x}</option>)}</select></label>
-            <label>Question count<select value={config.count} onChange={e=>setConfig({...config,count:Number(e.target.value) as Config["count"]})}>{[3,5,10].map(x=><option key={x} value={x}>{x} questions</option>)}</select></label>
+            <label>Question count<input value="3 questions · Free" readOnly/></label>
           </div>
           {mode==="demo" && <div className="notice">Demo mode uses sample questions and rule-based feedback. Configure an API key for personalized AI questions.</div>}
+          {mode==="ai" && <div className="notice">Your answers are sent to Gemini for feedback. Guest interviews are temporarily stored on the server and completed history is saved in this browser.</div>}
+          {ready && !practiceConfigured && <div className="notice">Practice is unavailable until the server database is configured.</div>}
           {profile && <AdvancedSetup config={config} onChange={setConfig} ai={mode==="ai"} onManage={()=>navigate("advanced")}/>}
           {!profile && <p>Sign in to use saved documents, adaptive practice and voice recording.</p>}
-          <button className="primary" disabled={busy}>{busy?"Generating questions…":"Start interview"} <Icon name="arrow"/></button>
+          <button className="primary" disabled={busy || !ready || !practiceConfigured}>{busy?"Generating questions…":"Start interview"} <Icon name="arrow"/></button>
         </form></>}
       {view==="session" && session && <><div className="page-title"><div className="eyebrow">MOCK INTERVIEW</div><h1>{session.config.role}</h1><p>{session.config.type} · {session.config.level} · {session.config.difficulty}</p></div>
         <div className="panel session-panel"><div className="progress-label"><b>Question {index+1} of {session.questions.length}</b><span>{Math.round((index+1)/session.questions.length*100)}%</span></div>
@@ -295,7 +298,7 @@ export default function Page() {
         </div>
         {filtered.length?<HistoryList sessions={filtered} onOpen={showResult} onRepeat={repeat} onDelete={remove}/>:<div className="empty"><span className="empty-icon"><Icon name="history"/></span><div><h3>{history.length?"No matching interviews":"No interviews yet"}</h3><p>{history.length?"Try changing your filters.":"Complete a mock interview to see your results here."}</p></div></div>}
         <button className="primary" onClick={()=>setup()}>Start mock interview <Icon name="arrow"/></button></>}
-      {view==="analytics" && <><div className="page-title"><div className="eyebrow">YOUR ACTIVITY</div><h1>Analytics</h1><p>Explore score trends and topics to practice.</p></div><AnalyticsPanel sessions={history} signedIn={!!profile} onPractice={c=>{setConfig(c);navigate("setup");}}/></>}
+      {view==="analytics" && <><div className="page-title"><div className="eyebrow">YOUR ACTIVITY</div><h1>Analytics</h1><p>Explore score trends and topics to practice.</p></div><AnalyticsPanel sessions={history} signedIn={!!profile} onPractice={c=>{setConfig({...c,count:3});navigate("setup");}}/></>}
       {view==="account" && <AccountPanel key={profile?.id??"guest"} profile={profile} configured={accounts} onChange={accountChanged}/>}
       {view==="advanced" && <AdvancedWorkspace key={profile?.id??"guest"} signedIn={!!profile} onAccount={()=>navigate("account")}/>}
       </div>

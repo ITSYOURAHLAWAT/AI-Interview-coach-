@@ -11,6 +11,6 @@ export async function POST(request:Request) {
     try {
       const audio=await speakText(body.data.text);
       return new Response(new Uint8Array(audio),{headers:{"Content-Type":"audio/wav","Cache-Control":"no-store"}});
-    } catch { throw new PracticeError(502,"Speech generation failed."); }
+    } catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Speech generation failed."); }
   });
 }

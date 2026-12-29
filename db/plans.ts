@@ -11,7 +11,7 @@ export async function createPlan(userId:string) {
   const sessions=await readPractices(userId);
   if(!sessions.length) throw new PracticeError(400,"Complete an interview before creating a learning plan.");
   let plan:Awaited<ReturnType<typeof generatePlan>>;
-  try { plan=await generatePlan(sessions); } catch { throw new PracticeError(502,"Plan generation failed."); }
+  try { plan=await generatePlan(sessions); } catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Plan generation failed."); }
   const [row]=await database().insert(learningPlans).values({userId,plan}).returning();
   return row;
 }

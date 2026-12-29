@@ -10,6 +10,8 @@ export const configSchema = z.object({
   allowAIContext:z.boolean().optional()
 });
 export type Config = z.infer<typeof configSchema>;
+// Keep the broader schema for reading historical interviews.
+export const freeConfigSchema=configSchema.extend({count:z.literal(3)});
 export const questionSchema = z.object({
   text: z.string().min(1), topic: z.string().min(1),
   expectedPoints: z.array(z.string().min(1)).min(1)

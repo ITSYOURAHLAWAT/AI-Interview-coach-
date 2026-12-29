@@ -17,7 +17,7 @@ export async function createPractice(userId:string,config:Config):Promise<Sessio
   const context=await sourceContext(userId,config.resumeId,config.jobDescriptionId);
   let generated:Awaited<ReturnType<typeof generateQuestions>>;
   try { generated=await generateQuestions(config,context); }
-  catch { throw new PracticeError(502,"Question generation failed. Please try again."); }
+  catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Question generation failed. Please try again."); }
   const id=await database().transaction(async tx=>{
     const [row]=await tx.insert(interviewSessions).values({userId,config,mode:generated.mode}).returning();
     await tx.insert(questions).values(generated.questions.map((q,position)=>({
@@ -74,7 +74,7 @@ export async function answerPractice(userId:string,id:string,position:number,ans
     throw new PracticeError(409,"This question has already been answered or is unavailable.");
   let evaluation:Evaluation;
   try { evaluation=await evaluateAnswer(session.config,session.questions[position],answer); }
-  catch { throw new PracticeError(502,"Evaluation failed. Please try again."); }
+  catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Evaluation failed. Please try again."); }
   await database().transaction(async tx=>{
     const [locked]=await tx.select().from(interviewSessions)
       .where(and(eq(interviewSessions.id,id),eq(interviewSessions.userId,userId))).for("update");
@@ -117,7 +117,7 @@ export async function preparePractice(userId:string,id:string,position:number,ki
     throw new PracticeError(409,"The follow-up limit has been reached.");
   let question:Awaited<ReturnType<typeof prepareQuestion>>;
   try { question=await prepareQuestion(session,position,kind); }
-  catch { throw new PracticeError(502,"Could not prepare the next question. Please try again."); }
+  catch(error) { if(error instanceof PracticeError) throw error; throw new PracticeError(502,"Could not prepare the next question. Please try again."); }
   await database().transaction(async tx=>{
     const [locked]=await tx.select().from(interviewSessions)
       .where(and(eq(interviewSessions.id,id),eq(interviewSessions.userId,userId))).for("update");

@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { structured, transcribeWithGemini, speakWithGemini } from "../lib/gemini";
+import { usageDatabase } from "./usage-db";
+import { takeDailyAllowance } from "../lib/usage";
 test("Gemini requests validate JSON and handle audio without exposing the key",async()=>{
+  const close=await usageDatabase();
   const originalFetch=globalThis.fetch;
   const originalKey=process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY="test-key";
@@ -23,9 +26,22 @@ test("Gemini requests validate JSON and handle audio without exposing the key",a
     assert.equal(wav.subarray(0,4).toString(),"RIFF");
     assert.ok(requests.every(r=>r.url.startsWith("https://generativelanguage.googleapis.com/v1beta/models/")));
     assert.ok(!requests.some(r=>r.url.includes("test-key")));
+    const previousLimit=process.env.AI_DAILY_CALL_LIMIT;
+    try {
+      process.env.AI_DAILY_CALL_LIMIT="3";
+      await assert.rejects(()=>structured(z.object({score:z.number()}),"Evaluate","Answer"),
+        (error:unknown)=>error instanceof Error && "status" in error && error.status===429);
+      assert.equal(requests.length,3);
+      const attempts=await Promise.allSettled(Array.from({length:5},()=>takeDailyAllowance("test","same",2)));
+      assert.equal(attempts.filter(a=>a.status==="fulfilled").length,2);
+    } finally {
+      if(previousLimit===undefined) delete process.env.AI_DAILY_CALL_LIMIT;
+      else process.env.AI_DAILY_CALL_LIMIT=previousLimit;
+    }
   } finally {
     globalThis.fetch=originalFetch;
     if(originalKey===undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY=originalKey;
+    await close();
   }
 });

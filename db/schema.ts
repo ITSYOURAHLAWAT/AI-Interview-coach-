@@ -118,3 +118,10 @@ export const rateLimits=pgTable("rate_limits",{
   key:text("key").primaryKey(),count:integer("count").notNull(),
   expiresAt:timestamp("expires_at",{withTimezone:true}).notNull()
 },t=>[index("rate_limits_expiry").on(t.expiresAt)]);
+export const guestPractices=pgTable("guest_practices",{
+  id:uuid("id").primaryKey().defaultRandom(),
+  owner:text("owner").notNull(), session:jsonb("session").$type<import("../lib/domain").Session>().notNull(),
+  expiresAt:timestamp("expires_at",{withTimezone:true}).notNull(),
+  position:integer("position").notNull().default(0),
+  pendingToken:uuid("pending_token"), pendingUntil:timestamp("pending_until",{withTimezone:true})
+},t=>[index("guest_practices_expiry").on(t.expiresAt)]);
